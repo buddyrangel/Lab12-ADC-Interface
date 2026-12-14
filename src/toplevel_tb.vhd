@@ -52,18 +52,55 @@ constant TbPeriod : time := 8 ns;
 signal TbClock : std_logic := '0';
 signal Unshifted_clk , ADCCLK : std_logic;
 
+--//////////////////////////////////////////////////////////////
+-- Lab 12 - Phase Shift Verification
+-- Purpose: Count completed phase-shift operations in simulation.
+--//////////////////////////////////////////////////////////////
+
+signal phase_shift_count : integer range 0 to 448 := 0;
+
 begin
 TbClock <= not TbClock after 2.5ns; -- create a 200MHz clock for kicks, this clock is arbitrary and is just for the PSCLK
 psclk <= TbClock; -- this will be the board clock 125MHz
 
+--//////////////////////////////////////////////////////////////
+-- Lab 12 - Dynamic Clock Phase Shift
+-- Purpose: Increment the MMCM output phase through 360 degrees.
+--          Issue one request at a time and wait for PSDONE.
+--//////////////////////////////////////////////////////////////
+
 stimuli : process
 begin
     PSEN <= '0';
+
+    -- Allow the MMCM to stabilize before shifting.
     wait for 10 us;
-    -- TODO : in here, write some code to create PSEN signals which will rotate the the ADC_CLK a full 360 degrees from 
-    -- its starting location.  Then stop rotating.
-    wait; 
- end process;
+
+    -- 448 increments correspond to 360 degrees at 125 MHz
+    -- with a 1 GHz MMCM VCO.
+    for i in 1 to 448 loop
+
+        -- Assert PSEN before the next rising edge of PSCLK.
+        wait until falling_edge(TbClock);
+        PSEN <= '1';
+
+        -- Submit the phase-shift request.
+        wait until rising_edge(TbClock);
+        wait until falling_edge(TbClock);
+        PSEN <= '0';
+
+        -- Wait for the Clocking Wizard to acknowledge completion.
+        wait until rising_edge(PSDONE);
+        phase_shift_count <= i;
+
+        -- Wait for PSDONE to return low before another request.
+        wait until falling_edge(PSDONE);
+
+    end loop;
+
+    -- Stop after completing one full rotation.
+    wait;
+end process;
 
 -- instantiate the ADC itself
 ADC_inst: ad_9467_model 
